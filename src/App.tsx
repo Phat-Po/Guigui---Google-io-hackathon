@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Camera, Sparkles, Plane, Info, X, ChevronRight, Calendar, 
-  Search, Heart, User, Check, AlertCircle, Plus, ChevronLeft, 
-  Moon, Sun, ArrowRight, Settings, Sliders, CheckSquare, RefreshCw
+  Camera, Sparkles, Plane, Info, X, Calendar,
+  Heart, Check, AlertCircle, Plus,
+  ArrowRight, Sliders, CheckSquare, RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { addMonths, format, parseISO } from 'date-fns';
 import { Bottle } from './components/Bottle';
+import { EmptyCabinetState } from './components/EmptyCabinetState';
+import { HomeSummary } from './components/HomeSummary';
 import { Scanner } from './components/Scanner';
 import { Shelf } from './components/Shelf';
 import { Product, SkinProfile, ScanResult, VerdictResult, TravelResult } from './types';
@@ -136,8 +138,9 @@ export default function App() {
       status: 'active'
     };
 
-    setInventory([newProduct, ...inventory]);
+    setInventory(currentInventory => [newProduct, ...currentInventory]);
     setScanResult(null);
+    setTab('shelf');
     setView('home');
   };
 
@@ -163,7 +166,7 @@ export default function App() {
       status: 'active'
     };
 
-    setInventory([newProduct, ...inventory]);
+    setInventory(currentInventory => [newProduct, ...currentInventory]);
     setAddingExploreProd(null);
     // Visual feedback
     setTab('shelf');
@@ -239,6 +242,7 @@ export default function App() {
   const filteredInventory = categoryFilter === 'All' 
     ? inventory 
     : inventory.filter(p => p.category === categoryFilter);
+  const isEmptyCabinet = inventory.length === 0;
 
   // Expiration calculation helper
   const soonCount = inventory.filter(p => {
@@ -304,52 +308,51 @@ export default function App() {
                 {/* 1. CABINET / SHELF TAB */}
                 {tab === 'shelf' && (
                   <div className="px-4 py-2 space-y-4">
-                    {/* Summary Banner */}
-                    <div className="bg-white p-4 rounded-3xl border border-stone-100 shadow-2xs flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <p className="text-xs text-stone-400 font-medium">已收纳护肤品</p>
-                        <p className="text-xl font-bold text-stone-800 tracking-tight">{inventory.length} <span className="text-sm font-normal text-stone-500">款</span></p>
-                      </div>
-                      <div className="h-8 w-px bg-stone-100" />
-                      <div className="space-y-0.5 text-right">
-                        <p className="text-xs text-stone-400 font-medium">临期预警</p>
-                        <p className="text-xl font-bold text-amber-600 tracking-tight flex items-center gap-1 justify-end">
-                          {soonCount} <span className="text-sm font-normal text-stone-500">款</span>
-                          {soonCount > 0 && <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Category Scroll Menu */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-4 px-4 select-none">
-                      {Object.entries(categoryLabels).map(([key, label]) => (
-                        <button
-                          key={key}
-                          onClick={() => setCategoryFilter(key)}
-                          className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-                            categoryFilter === key 
-                              ? 'bg-stone-800 text-white shadow-sm' 
-                              : 'bg-white text-stone-500 border border-stone-100 hover:text-stone-800'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Shelf Content */}
-                    {filteredInventory.length > 0 ? (
-                      <Shelf 
-                        inventory={filteredInventory} 
-                        onProductClick={(p) => setSelectedProduct(p)} 
+                    {isEmptyCabinet ? (
+                      <EmptyCabinetState
+                        onScan={() => setView('scan')}
+                        onExplore={() => setTab('explore')}
                       />
                     ) : (
-                      <div className="py-16 text-center space-y-3">
-                        <div className="w-12 h-12 rounded-full bg-stone-100 flex items-center justify-center mx-auto text-stone-400">
-                          <Info className="w-6 h-6" />
+                      <>
+                        <HomeSummary
+                          productCount={inventory.length}
+                          soonCount={soonCount}
+                          onScan={() => setView('scan')}
+                        />
+
+                        {/* Category Scroll Menu */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none -mx-4 px-4 select-none">
+                          {Object.entries(categoryLabels).map(([key, label]) => (
+                            <button
+                              key={key}
+                              onClick={() => setCategoryFilter(key)}
+                              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                                categoryFilter === key
+                                  ? 'bg-stone-800 text-white shadow-sm'
+                                  : 'bg-white text-stone-500 border border-stone-100 hover:text-stone-800'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
                         </div>
-                        <p className="text-xs text-stone-400 font-medium">此类别下暂无收纳，点击下方「拍照」扫码添加一个吧！</p>
-                      </div>
+
+                        {/* Shelf Content */}
+                        {filteredInventory.length > 0 ? (
+                          <Shelf
+                            inventory={filteredInventory}
+                            onProductClick={(p) => setSelectedProduct(p)}
+                          />
+                        ) : (
+                          <div className="py-16 text-center space-y-3">
+                            <div className="w-12 h-12 rounded-full bg-stone-100 flex items-center justify-center mx-auto text-stone-400">
+                              <Info className="w-6 h-6" />
+                            </div>
+                            <p className="text-xs text-stone-400 font-medium">此类别下暂无收纳，点击上方继续扫码添加吧。</p>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -965,7 +968,7 @@ export default function App() {
                 {/* Remove product button */}
                 <button
                   onClick={() => {
-                    setInventory(inventory.filter(i => i.id !== selectedProduct.id));
+                    setInventory(currentInventory => currentInventory.filter(i => i.id !== selectedProduct.id));
                     setSelectedProduct(null);
                   }}
                   className="w-full mt-6 py-3 border border-rose-150 hover:bg-rose-50 text-rose-600 text-xs font-bold rounded-xl active:scale-95 transition-all text-center"
