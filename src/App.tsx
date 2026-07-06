@@ -10,6 +10,7 @@ import { Bottle } from './components/Bottle';
 import { EmptyCabinetState } from './components/EmptyCabinetState';
 import { GuestAccountPromptCard, GuestAccountPromptSheet } from './components/GuestAccountPrompt';
 import { HomeSummary } from './components/HomeSummary';
+import { ProfileCompletionPrompt } from './components/ProfileCompletionPrompt';
 import { Scanner } from './components/Scanner';
 import { Shelf } from './components/Shelf';
 import { AccountPromptState, AccountPromptTrigger, Product, SkinProfile, ScanResult, VerdictResult, TravelResult } from './types';
@@ -17,10 +18,10 @@ import { getVerdict, getTravelList } from './api';
 
 // --- DEMO INITIAL DATA ---
 const demoProfile: SkinProfile = {
-  skinType: 'combination',
-  sensitivities: ['fragrance'],
-  currentActives: ['niacinamide'],
-  city: '上海',
+  skinType: null,
+  sensitivities: [],
+  currentActives: [],
+  city: '',
 };
 
 const demoInventory: Product[] = [
@@ -299,10 +300,11 @@ export default function App() {
   const handleUpdateProfile = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    const skinType = fd.get('skinType') as SkinProfile['skinType'];
+    const skinTypeValue = fd.get('skinType') as string;
     const sensitivitiesString = fd.get('sensitivities') as string;
     const activesString = fd.get('currentActives') as string;
     const city = fd.get('city') as string;
+    const skinType = skinTypeValue ? skinTypeValue as Exclude<SkinProfile['skinType'], null> : null;
 
     const sensitivities = sensitivitiesString.split(/[,，]/).map(s => s.trim()).filter(Boolean);
     const currentActives = activesString.split(/[,，]/).map(s => s.trim()).filter(Boolean);
@@ -316,6 +318,10 @@ export default function App() {
     ? inventory 
     : inventory.filter(p => p.category === categoryFilter);
   const isEmptyCabinet = inventory.length === 0;
+  const hasValueMoment = inventory.length > 0 || chatMessages.length > 1 || travelRes !== null;
+  const requiredProfileComplete = profile.skinType !== null && profile.sensitivities.length > 0;
+  const improveLaterProfileComplete = profile.currentActives.length > 0 || profile.city.trim().length > 0;
+  const shouldPromptProfileCompletion = hasValueMoment && !requiredProfileComplete;
   const activeAccountPromptTrigger = accountPrompt.activeTrigger && !accountPrompt.dismissedTriggers.includes(accountPrompt.activeTrigger)
     ? accountPrompt.activeTrigger
     : null;
@@ -363,7 +369,7 @@ export default function App() {
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-[#3D7D52]/10 border border-[#3D7D52]/20 rounded-full text-[11px] text-[#3D7D52] font-semibold shadow-2xs hover:bg-[#3D7D52]/15 active:scale-95 transition-all"
               >
                 <Sliders className="w-3 h-3" />
-                <span>{skinTypeLabels[profile.skinType]} · {profile.sensitivities[0] || '温和'}</span>
+                <span>{profile.skinType ? skinTypeLabels[profile.skinType] : '补充肤质'} · {profile.sensitivities[0] || '待补敏感项'}</span>
               </button>
             </div>
           </header>
@@ -392,6 +398,15 @@ export default function App() {
                       />
                     ) : (
                       <>
+                        {shouldPromptProfileCompletion && (
+                          <ProfileCompletionPrompt
+                            title="先补最关键的肤质信息，让后续建议更靠谱"
+                            description="现在已经可以正常用 cabinet 了。补充肤质和敏感成分后，AI 建议会更接近真实使用场景。"
+                            emphasizedFields={['肤质', '敏感成分']}
+                            onOpen={() => setShowProfileModal(true)}
+                          />
+                        )}
+
                         {activeAccountPromptCopy && (
                           <GuestAccountPromptCard
                             title={activeAccountPromptCopy.title}
@@ -510,6 +525,15 @@ export default function App() {
                 {/* 3. AI ADVISOR TAB (Matches Image 1) */}
                 {tab === 'ai' && (
                   <div className="flex flex-col h-full px-4 py-2 gap-4">
+                    {shouldPromptProfileCompletion && (
+                      <ProfileCompletionPrompt
+                        title="在问 AI 前，先补一点基础档案"
+                        description="这里不拦你继续提问，但如果先补肤质和敏感成分，AI 会更少给出泛化建议。"
+                        emphasizedFields={['肤质', '敏感成分']}
+                        onOpen={() => setShowProfileModal(true)}
+                      />
+                    )}
+
                     {activeAccountPromptTrigger === 'ai-advice' && activeAccountPromptCopy && (
                       <GuestAccountPromptCard
                         title={activeAccountPromptCopy.title}
@@ -1140,11 +1164,19 @@ export default function App() {
                   <X className="w-4 h-4" />
                 </button>
 
-                <h3 className="text-base font-bold text-stone-800 mb-5">配置您的肤质画像</h3>
+                <div className="mb-5 space-y-1">
+                  <h3 className="text-base font-bold text-stone-800">逐步补充你的肤质档案</h3>
+                  <p className="text-xs leading-5 text-stone-500">
+                    本批次不做阻塞式 onboarding。先填最关键的肤质和敏感成分，城市和强效成分属于 improve-later。
+                  </p>
+                </div>
 
                 <form onSubmit={handleUpdateProfile} className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] text-stone-400 font-bold uppercase">基本肤质</label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] text-stone-400 font-bold uppercase">基本肤质</label>
+                      <span className="text-[10px] font-semibold text-[#5F8B68]">建议先补</span>
+                    </div>
                     <div className="grid grid-cols-4 gap-2">
                       {['dry', 'oily', 'combination', 'normal'].map(type => (
                         <label 
@@ -1160,7 +1192,7 @@ export default function App() {
                             type="radio" 
                             name="skinType" 
                             value={type} 
-                            defaultChecked={profile.skinType === type}
+                            checked={profile.skinType === type}
                             className="sr-only" 
                             onChange={() => setProfile({ ...profile, skinType: type as SkinProfile['skinType'] })}
                           />
@@ -1171,7 +1203,10 @@ export default function App() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[10px] text-stone-400 font-bold uppercase">敏感成分 (逗号隔开)</label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] text-stone-400 font-bold uppercase">敏感成分 (逗号隔开)</label>
+                      <span className="text-[10px] font-semibold text-[#5F8B68]">建议先补</span>
+                    </div>
                     <input 
                       name="sensitivities" 
                       defaultValue={profile.sensitivities.join(', ')}
@@ -1181,7 +1216,10 @@ export default function App() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[10px] text-stone-400 font-bold uppercase">当前在用的强效成分</label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] text-stone-400 font-bold uppercase">当前在用的强效成分</label>
+                      <span className="text-[10px] font-semibold text-stone-400">improve later</span>
+                    </div>
                     <input 
                       name="currentActives" 
                       defaultValue={profile.currentActives.join(', ')}
@@ -1191,13 +1229,22 @@ export default function App() {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[10px] text-stone-400 font-bold uppercase">您当前所在城市</label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] text-stone-400 font-bold uppercase">您当前所在城市</label>
+                      <span className="text-[10px] font-semibold text-stone-400">可稍后再补</span>
+                    </div>
                     <input 
                       name="city" 
                       defaultValue={profile.city}
                       className="w-full bg-[#FAF8F5] border border-stone-100 rounded-xl px-3 py-2 text-xs text-stone-850 focus:outline-none focus:border-stone-400 shadow-3xs" 
                     />
                   </div>
+
+                  {improveLaterProfileComplete && (
+                    <div className="rounded-2xl border border-[#DCE8DF] bg-[#F4F8F4] px-3 py-2 text-[11px] leading-5 text-[#5F8B68]">
+                      你已经补了 improve-later 信息。当前真正还影响建议质量的，是把肤质和敏感成分补完整。
+                    </div>
+                  )}
 
                   <button 
                     type="submit"

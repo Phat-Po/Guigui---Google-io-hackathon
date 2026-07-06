@@ -1,5 +1,5 @@
 export type SkinProfile = {
-  skinType: 'dry' | 'oily' | 'combination' | 'normal';
+  skinType: 'dry' | 'oily' | 'combination' | 'normal' | null;
   sensitivities: string[];
   currentActives: string[];
   city: string;
