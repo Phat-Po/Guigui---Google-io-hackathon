@@ -5,7 +5,7 @@ import {
   ArrowRight, Sliders, CheckSquare, RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { addMonths, format, parseISO } from 'date-fns';
+import { addMonths, differenceInDays, format, parseISO } from 'date-fns';
 import { Bottle } from './components/Bottle';
 import { EmptyCabinetState } from './components/EmptyCabinetState';
 import { GuestAccountPromptCard, GuestAccountPromptSheet } from './components/GuestAccountPrompt';
@@ -70,6 +70,8 @@ const categoryLabels: Record<string, string> = {
   'Sunscreen': '防晒霜',
   'Cleanser': '洁面乳',
 };
+
+const coreRoutineCategories = ['Cleanser', 'Moisturizer', 'Sunscreen'] as const;
 
 const initialAccountPromptState: AccountPromptState = {
   activeTrigger: null,
@@ -326,14 +328,28 @@ export default function App() {
     ? accountPrompt.activeTrigger
     : null;
   const activeAccountPromptCopy = activeAccountPromptTrigger ? accountPromptCopy[activeAccountPromptTrigger] : null;
+  const inventoryExpiryState = inventory
+    .map((product) => ({
+      product,
+      daysUntilExpiry: differenceInDays(parseISO(product.expiryDate), new Date()),
+    }))
+    .sort((left, right) => left.daysUntilExpiry - right.daysUntilExpiry);
+  const expiredProducts = inventoryExpiryState
+    .filter(({ daysUntilExpiry }) => daysUntilExpiry < 0)
+    .map(({ product }) => product);
+  const expiringProducts = inventoryExpiryState
+    .filter(({ daysUntilExpiry }) => daysUntilExpiry >= 0 && daysUntilExpiry <= 30)
+    .map(({ product }) => product);
+  const highlightedSummaryIds = expiredProducts.length > 0
+    ? expiredProducts.map(({ id }) => id)
+    : expiringProducts.map(({ id }) => id);
+  const missingCoreCategories = coreRoutineCategories
+    .filter((category) => !inventory.some((product) => product.category === category))
+    .map((category) => categoryLabels[category]);
 
   // Expiration calculation helper
-  const soonCount = inventory.filter(p => {
-    const expiry = parseISO(p.expiryDate);
-    const today = new Date();
-    const diff = (expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24);
-    return diff > 0 && diff <= 30;
-  }).length;
+  const soonCount = expiringProducts.length;
+  const expiredCount = expiredProducts.length;
 
   return (
     <div className="min-h-screen bg-[#F3EFE9] flex items-center justify-center font-sans py-0 md:py-8 antialiased">
@@ -419,6 +435,8 @@ export default function App() {
                         <HomeSummary
                           productCount={inventory.length}
                           soonCount={soonCount}
+                          expiredCount={expiredCount}
+                          missingCoreCategories={missingCoreCategories}
                           onScan={() => setView('scan')}
                         />
 
@@ -444,6 +462,7 @@ export default function App() {
                           <Shelf
                             inventory={filteredInventory}
                             onProductClick={(p) => setSelectedProduct(p)}
+                            highlightedIds={categoryFilter === 'All' ? highlightedSummaryIds : []}
                           />
                         ) : (
                           <div className="py-16 text-center space-y-3">
