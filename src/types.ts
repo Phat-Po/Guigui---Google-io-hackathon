@@ -35,3 +35,12 @@ export type TravelResult = {
   selectedIds: string[];
   reason: string;
 };
+
+export type AccountPromptTrigger = 'first-product' | 'ai-advice' | 'travel-plan';
+
+export type AccountPromptState = {
+  activeTrigger: AccountPromptTrigger | null;
+  dismissedTriggers: AccountPromptTrigger[];
+  eligibleTriggers: AccountPromptTrigger[];
+  showModal: boolean;
+};

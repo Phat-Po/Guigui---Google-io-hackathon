@@ -8,10 +8,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { addMonths, format, parseISO } from 'date-fns';
 import { Bottle } from './components/Bottle';
 import { EmptyCabinetState } from './components/EmptyCabinetState';
+import { GuestAccountPromptCard, GuestAccountPromptSheet } from './components/GuestAccountPrompt';
 import { HomeSummary } from './components/HomeSummary';
 import { Scanner } from './components/Scanner';
 import { Shelf } from './components/Shelf';
-import { Product, SkinProfile, ScanResult, VerdictResult, TravelResult } from './types';
+import { AccountPromptState, AccountPromptTrigger, Product, SkinProfile, ScanResult, VerdictResult, TravelResult } from './types';
 import { getVerdict, getTravelList } from './api';
 
 // --- DEMO INITIAL DATA ---
@@ -69,6 +70,31 @@ const categoryLabels: Record<string, string> = {
   'Cleanser': '洁面乳',
 };
 
+const initialAccountPromptState: AccountPromptState = {
+  activeTrigger: null,
+  dismissedTriggers: [],
+  eligibleTriggers: [],
+  showModal: false,
+};
+
+const accountPromptCopy: Record<AccountPromptTrigger, { benefits: string[]; description: string; title: string }> = {
+  'first-product': {
+    title: '已经获得第一轮价值，可以提示未来保存入口了',
+    description: '你已经成功把产品放进柜子。下一步真正值得做的账号能力，是保存、同步和跨设备继续使用。',
+    benefits: ['保存你的 cabinet', '跨设备同步柜子', '后续接入到期开封提醒'],
+  },
+  'ai-advice': {
+    title: 'AI 建议已经产生，未来可以在这里承接账号入口',
+    description: '现在用户已经感受到 inventory-aware AI 的价值，后续账号提示可以用来保存历史建议和个性化设置。',
+    benefits: ['保存 AI 历史建议', '同步肤质与敏感信息', '让后续推荐更连贯'],
+  },
+  'travel-plan': {
+    title: '出行建议已经有价值，未来可以在这里引导注册',
+    description: '用户已经得到了基于现有柜子的打包建议，后续账号入口可以承接保存清单和跨次旅行复用。',
+    benefits: ['保存 travel packing 清单', '同步你的常用柜子', '为后续提醒和个性化做准备'],
+  },
+};
+
 export default function App() {
   // Navigation tabs
   const [tab, setTab] = useState<'shelf' | 'explore' | 'ai' | 'routine'>('shelf');
@@ -102,6 +128,7 @@ export default function App() {
 
   // Add Product from Explore
   const [addingExploreProd, setAddingExploreProd] = useState<CuratedProduct | null>(null);
+  const [accountPrompt, setAccountPrompt] = useState<AccountPromptState>(initialAccountPromptState);
 
   // Time for mock phone status bar
   const [currentTime, setCurrentTime] = useState('09:41');
@@ -115,6 +142,48 @@ export default function App() {
     const interval = setInterval(updateTime, 60000);
     return () => clearInterval(interval);
   }, []);
+
+  const unlockAccountPrompt = (trigger: AccountPromptTrigger) => {
+    setAccountPrompt((currentPrompt) => {
+      const eligibleTriggers = currentPrompt.eligibleTriggers.includes(trigger)
+        ? currentPrompt.eligibleTriggers
+        : [...currentPrompt.eligibleTriggers, trigger];
+
+      return currentPrompt.dismissedTriggers.includes(trigger)
+        ? { ...currentPrompt, eligibleTriggers }
+        : { ...currentPrompt, activeTrigger: trigger, eligibleTriggers };
+    });
+  };
+
+  const closeAccountPromptModal = () => {
+    setAccountPrompt((currentPrompt) => ({ ...currentPrompt, showModal: false }));
+  };
+
+  const dismissAccountPrompt = () => {
+    setAccountPrompt((currentPrompt) => {
+      if (!currentPrompt.activeTrigger) {
+        return { ...currentPrompt, showModal: false };
+      }
+
+      const dismissedTriggers = currentPrompt.dismissedTriggers.includes(currentPrompt.activeTrigger)
+        ? currentPrompt.dismissedTriggers
+        : [...currentPrompt.dismissedTriggers, currentPrompt.activeTrigger];
+      const remainingTriggers = currentPrompt.eligibleTriggers.filter(
+        (trigger) => !dismissedTriggers.includes(trigger),
+      );
+
+      return {
+        ...currentPrompt,
+        activeTrigger: remainingTriggers.length > 0 ? remainingTriggers[remainingTriggers.length - 1] : null,
+        dismissedTriggers,
+        showModal: false,
+      };
+    });
+  };
+
+  const openAccountPromptModal = () => {
+    setAccountPrompt((currentPrompt) => ({ ...currentPrompt, showModal: true }));
+  };
 
   // --- Handlers ---
   const handleScanSuccess = (res: ScanResult) => {
@@ -140,6 +209,7 @@ export default function App() {
 
     setInventory(currentInventory => [newProduct, ...currentInventory]);
     setScanResult(null);
+    unlockAccountPrompt('first-product');
     setTab('shelf');
     setView('home');
   };
@@ -168,6 +238,7 @@ export default function App() {
 
     setInventory(currentInventory => [newProduct, ...currentInventory]);
     setAddingExploreProd(null);
+    unlockAccountPrompt('first-product');
     // Visual feedback
     setTab('shelf');
   };
@@ -190,6 +261,7 @@ export default function App() {
           verdict: res 
         }
       ]);
+      unlockAccountPrompt('ai-advice');
     } catch (err: any) {
       setChatMessages([
         ...updatedMessages,
@@ -217,6 +289,7 @@ export default function App() {
     try {
       const res = await getTravelList(profile, inventory, destination, days);
       setTravelRes(res);
+      unlockAccountPrompt('travel-plan');
     } catch (err) {
       alert("错误: " + err);
     }
@@ -243,6 +316,10 @@ export default function App() {
     ? inventory 
     : inventory.filter(p => p.category === categoryFilter);
   const isEmptyCabinet = inventory.length === 0;
+  const activeAccountPromptTrigger = accountPrompt.activeTrigger && !accountPrompt.dismissedTriggers.includes(accountPrompt.activeTrigger)
+    ? accountPrompt.activeTrigger
+    : null;
+  const activeAccountPromptCopy = activeAccountPromptTrigger ? accountPromptCopy[activeAccountPromptTrigger] : null;
 
   // Expiration calculation helper
   const soonCount = inventory.filter(p => {
@@ -315,6 +392,15 @@ export default function App() {
                       />
                     ) : (
                       <>
+                        {activeAccountPromptCopy && (
+                          <GuestAccountPromptCard
+                            title={activeAccountPromptCopy.title}
+                            description={activeAccountPromptCopy.description}
+                            onOpen={openAccountPromptModal}
+                            onDismiss={dismissAccountPrompt}
+                          />
+                        )}
+
                         <HomeSummary
                           productCount={inventory.length}
                           soonCount={soonCount}
@@ -424,6 +510,15 @@ export default function App() {
                 {/* 3. AI ADVISOR TAB (Matches Image 1) */}
                 {tab === 'ai' && (
                   <div className="flex flex-col h-full px-4 py-2 gap-4">
+                    {activeAccountPromptTrigger === 'ai-advice' && activeAccountPromptCopy && (
+                      <GuestAccountPromptCard
+                        title={activeAccountPromptCopy.title}
+                        description={activeAccountPromptCopy.description}
+                        onOpen={openAccountPromptModal}
+                        onDismiss={dismissAccountPrompt}
+                      />
+                    )}
+
                     {/* Chat Bubble Scrollable Area */}
                     <div className="flex-1 space-y-4 overflow-y-auto max-h-[460px] pr-1">
                       {chatMessages.map((msg, idx) => (
@@ -546,6 +641,15 @@ export default function App() {
                 {/* 4. ROUTINE & TRAVEL TAB (Matches Image 5 Timeline) */}
                 {tab === 'routine' && (
                   <div className="px-4 py-2 space-y-4">
+                    {activeAccountPromptTrigger === 'travel-plan' && activeAccountPromptCopy && (
+                      <GuestAccountPromptCard
+                        title={activeAccountPromptCopy.title}
+                        description={activeAccountPromptCopy.description}
+                        onOpen={openAccountPromptModal}
+                        onDismiss={dismissAccountPrompt}
+                      />
+                    )}
+
                     {/* Sub-tab selection */}
                     <div className="bg-white p-1 rounded-xl flex border border-stone-100 shadow-3xs">
                       <button
@@ -975,6 +1079,34 @@ export default function App() {
                 >
                   从化妆柜中移除该产品
                 </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {accountPrompt.showModal && activeAccountPromptCopy && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-50 bg-stone-900/40 backdrop-blur-xs flex items-end justify-center"
+              onClick={closeAccountPromptModal}
+            >
+              <motion.div
+                initial={{ y: '100%' }}
+                animate={{ y: 0 }}
+                exit={{ y: '100%' }}
+                transition={{ type: 'spring', damping: 24, stiffness: 260 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full"
+              >
+                <GuestAccountPromptSheet
+                  title={activeAccountPromptCopy.title}
+                  description={activeAccountPromptCopy.description}
+                  benefits={activeAccountPromptCopy.benefits}
+                  onClose={closeAccountPromptModal}
+                />
               </motion.div>
             </motion.div>
           )}
