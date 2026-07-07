@@ -251,6 +251,18 @@ export default function App() {
     // Append user message
     const updatedMessages = [...chatMessages, { sender: 'user' as const, text }];
     setChatMessages(updatedMessages);
+    if (inventory.length === 0) {
+      setChatMessages([
+        ...updatedMessages,
+        {
+          sender: 'assistant',
+          text: '我需要先看到你的柜子里至少 1 件产品，才能做 inventory-aware 建议。请先扫码添加产品；如果只是泛泛护肤问题，这个 MVP 暂时不会冒充通用顾问。',
+        }
+      ]);
+      setQuery('');
+      return;
+    }
+
     setLoading(true);
     setQuery('');
 
@@ -288,6 +300,14 @@ export default function App() {
     const fd = new FormData(e.currentTarget);
     const destination = fd.get('destination') as string;
     const days = parseInt(fd.get('days') as string, 10);
+    if (inventory.length === 0) {
+      setTravelRes({
+        selectedIds: [],
+        reason: '你的柜子还没有产品。出行收纳会从已拥有的产品里挑选打包清单，请先扫码添加至少 1 件产品。',
+      });
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await getTravelList(profile, inventory, destination, days);
@@ -346,6 +366,19 @@ export default function App() {
   const missingCoreCategories = coreRoutineCategories
     .filter((category) => !inventory.some((product) => product.category === category))
     .map((category) => categoryLabels[category]);
+  const aiInventoryHint = inventory.length === 0
+    ? '先添加产品后，AI 才会基于你的 cabinet 给建议'
+    : inventory.length < 3
+      ? `当前只有 ${inventory.length} 件产品，建议会先围绕已有产品，结论可能偏窄`
+      : `将基于柜子里的 ${inventory.length} 件产品做建议`;
+  const profileQualityHint = requiredProfileComplete
+    ? '肤质和敏感项已补，建议质量更稳定'
+    : '补充肤质和敏感项后，AI 会更少给出泛化建议';
+  const travelInventoryHint = inventory.length === 0
+    ? '先添加产品，才能生成 owned-products packing list'
+    : inventory.length < 3
+      ? `当前仅 ${inventory.length} 件产品，打包清单会很短`
+      : `从你已拥有的 ${inventory.length} 件产品中挑选`;
 
   // Expiration calculation helper
   const soonCount = expiringProducts.length;
@@ -544,6 +577,31 @@ export default function App() {
                 {/* 3. AI ADVISOR TAB (Matches Image 1) */}
                 {tab === 'ai' && (
                   <div className="flex flex-col h-full px-4 py-2 gap-4">
+                    <section className="rounded-[28px] border border-stone-100 bg-white p-4 shadow-2xs">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#E8F3E8] text-[#3D7D52]">
+                          <Sparkles className="h-4 w-4" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-400">Inventory-Aware AI</p>
+                          <h2 className="text-sm font-bold text-stone-900">只根据你的柜子做今日取舍</h2>
+                          <p className="text-xs leading-5 text-stone-500">
+                            {aiInventoryHint}；{profileQualityHint}。这里不做通用护肤百科，也不替代皮肤科判断。
+                          </p>
+                        </div>
+                      </div>
+
+                      {inventory.length === 0 && (
+                        <button
+                          onClick={() => setView('scan')}
+                          className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-4 py-3 text-xs font-semibold text-white shadow-sm transition-all active:scale-[0.98] hover:bg-stone-700"
+                        >
+                          <Camera className="h-4 w-4" />
+                          先扫码添加第一件产品
+                        </button>
+                      )}
+                    </section>
+
                     {shouldPromptProfileCompletion && (
                       <ProfileCompletionPrompt
                         title="在问 AI 前，先补一点基础档案"
@@ -638,21 +696,24 @@ export default function App() {
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1 shrink-0 scrollbar-none select-none">
                       <button 
                         onClick={() => handleQuickAsk('下巴长痘且发红，很紧绷')}
+                        disabled={inventory.length === 0 || loading}
                         className="px-3 py-1.5 bg-white border border-stone-100 text-[10px] text-stone-600 hover:text-stone-800 rounded-full whitespace-nowrap shadow-3xs"
                       >
-                        下巴长痘发红 💧
+                        从我的柜子里挑温和组合
                       </button>
                       <button 
                         onClick={() => handleQuickAsk('天气太热了，T区出油严重')}
+                        disabled={inventory.length === 0 || loading}
                         className="px-3 py-1.5 bg-white border border-stone-100 text-[10px] text-stone-600 hover:text-stone-800 rounded-full whitespace-nowrap shadow-3xs"
                       >
-                        T区出油严重 ☀️
+                        今天出油，哪些先避开
                       </button>
                       <button 
                         onClick={() => handleQuickAsk('敏感期换季，求温和修复组合')}
+                        disabled={inventory.length === 0 || loading}
                         className="px-3 py-1.5 bg-white border border-stone-100 text-[10px] text-stone-600 hover:text-stone-800 rounded-full whitespace-nowrap shadow-3xs"
                       >
-                        敏感换季温和组合 🌱
+                        用现有产品排早晚顺序
                       </button>
                     </div>
 
@@ -661,7 +722,7 @@ export default function App() {
                       <textarea
                         value={query}
                         onChange={e => setQuery(e.target.value)}
-                        placeholder="描述您当下的皮肤状况或困扰..."
+                        placeholder={inventory.length === 0 ? '先添加产品后再咨询柜子建议' : '描述今天状态，例如：泛红紧绷，想从柜子里挑温和组合'}
                         className="flex-1 h-12 bg-white border border-stone-100 rounded-2xl px-4 py-3 text-xs text-stone-800 focus:outline-none focus:ring-1 focus:ring-stone-400 resize-none shadow-3xs leading-relaxed"
                         onKeyDown={e => {
                           if (e.key === 'Enter' && !e.shiftKey) {
@@ -672,7 +733,7 @@ export default function App() {
                       />
                       <button
                         onClick={requestVerdict}
-                        disabled={loading || !query.trim()}
+                        disabled={loading || !query.trim() || inventory.length === 0}
                         className="w-12 h-12 bg-stone-800 hover:bg-stone-700 text-white rounded-2xl flex items-center justify-center active:scale-95 transition-transform disabled:opacity-40 disabled:hover:bg-stone-800 shadow-2xs"
                       >
                         <ArrowRight className="w-5 h-5" />
@@ -845,7 +906,12 @@ export default function App() {
                       /* Travel Packing Tab */
                       <div className="space-y-4">
                         <form onSubmit={requestTravel} className="bg-white p-5 rounded-3xl border border-stone-100 shadow-3xs space-y-4">
-                          <p className="text-xs text-stone-400 font-bold">智能规划目的地气候及推荐用量</p>
+                          <div className="space-y-1">
+                            <p className="text-xs text-stone-800 font-bold">从我的柜子生成出行打包清单</p>
+                            <p className="text-[11px] leading-5 text-stone-500">
+                              {travelInventoryHint}。目的地只用于判断气候场景，不会推荐你还没拥有的新品。
+                            </p>
+                          </div>
                           
                           <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1">
